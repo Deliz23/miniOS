@@ -1,0 +1,4 @@
+*.o
+kernel.bin
+minios.iso
+iso/boot/kernel.bin
