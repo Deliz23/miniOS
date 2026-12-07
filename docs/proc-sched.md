@@ -4,14 +4,15 @@
 Cada PCB representa un hilo de kernel y contiene su estado, prioridad, métricas,
 contexto y una pila estática de 4 KiB. La tabla admite 16 tareas contando el
 hilo de arranque (PID 0); no hay memoria virtual por proceso ni cambio de espacio
-de direcciones.
+de direcciones. Las prioridades siguen la API de PCB: 0 es la más alta y 3 la
+más baja.
 
 ## Integración con el kernel
 
 1. Llamar `proc_init()` una vez, después de establecer la pila y el runtime C.
 2. Inicializar los mutex y semáforos globales; crear los hilos con
    `scheduler_create_thread(nombre, funcion, argumento, prioridad, &pid)`.
-   La prioridad válida va de 0 (baja) a 3 (alta).
+   La prioridad válida va de 0 (alta) a 3 (baja).
 3. Después de `shell_init()`, llamar a `proc_register_shell_commands()` para
    agregar `ps`, `kill`, `sched` y `deadlock`.
 4. Desde la interrupción del PIT, llamar `scheduler_tick()` en cada tick después
@@ -24,7 +25,7 @@ de direcciones.
 
 El planificador usa Round Robin con un quantum fijo de 5 ticks entre tareas con
 la misma prioridad efectiva. Siempre elige primero la prioridad más alta; cada
-10 ticks de espera, una tarea lista gana un nivel de prioridad hasta llegar a 3.
+10 ticks de espera, una tarea lista gana un nivel de prioridad, acercándose a 0.
 Esto reduce la inanición. `scheduler_yield()` permite ceder la CPU sin esperar al
 PIT. Si el PIT no llama a `scheduler_tick()`, solo habrá cambios cooperativos.
 
@@ -55,7 +56,8 @@ scheduler_start();
 ```
 
 `mutex_lock()` y `semaphore_wait()` bloquean al hilo actual hasta que el recurso
-esté disponible. El hilo PID 0 es el contexto de arranque y no puede bloquearse;
+esté disponible. El hilo PID 0 es el contexto de arranque, tiene la prioridad
+más baja y no puede bloquearse;
 use estos esperadores desde hilos creados por el planificador. Los mutex son no
 recursivos y solo su propietario puede liberarlos. Hay un registro fijo de 32
 mutex para permitir la recuperación si se termina un hilo propietario.

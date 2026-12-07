@@ -17,6 +17,8 @@ proc_pid_t scheduler_wake_one(void *wait_object);
 void scheduler_wake_all(void *wait_object);
 const pcb_t *scheduler_current(void);
 const pcb_t *scheduler_find(proc_pid_t pid);
+pcb_t *scheduler_task_at(unsigned int slot);
+int scheduler_set_task_state(proc_pid_t pid, proc_state_t state);
 void scheduler_list(scheduler_list_callback_t callback, void *context);
 proc_u32 scheduler_task_count(void);
 int scheduler_is_started(void);

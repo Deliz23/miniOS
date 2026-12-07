@@ -135,7 +135,7 @@ static int command_sched(int argc, const char *const argv[], const shell_io_t *i
     const pcb_t *current;
     (void)argv;
     if (argc != 1) { io->write(io->context, "uso: sched\n"); return -1; }
-    io->write(io->context, "Planificacion: Round Robin por prioridad (0-3), quantum=");
+    io->write(io->context, "Planificacion: Round Robin (prioridad 0 alta, 3 baja), quantum=");
     write_number(io, PROC_TIME_SLICE_TICKS);
     io->write(io->context, " ticks, envejecimiento cada 10 ticks.\nTareas activas: ");
     write_number(io, scheduler_task_count());

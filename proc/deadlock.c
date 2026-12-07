@@ -122,7 +122,7 @@ int deadlock_resolve(proc_pid_t *victim_out) {
         const pcb_t *selected;
         if (candidate == 0 || candidate->pid == 0U) continue;
         selected = scheduler_find(victim);
-        if (victim == 0U || selected == 0 || candidate->priority < selected->priority ||
+        if (victim == 0U || selected == 0 || candidate->priority > selected->priority ||
             (candidate->priority == selected->priority && candidate->pid > selected->pid))
             victim = candidate->pid;
     }

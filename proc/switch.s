@@ -2,7 +2,7 @@ bits 32
 section .text
 global switch_context
 
-; void switch_context(uint32_t **old_stack, uint32_t *new_stack)
+; void switch_context(void **old_stack, void *new_stack)
 ; Saved stack order: edi, esi, ebx, ebp, eflags, return address.
 switch_context:
     pushfd

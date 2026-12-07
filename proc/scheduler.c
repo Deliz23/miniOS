@@ -2,7 +2,7 @@
 #include "sync.h"
 #include "deadlock.h"
 
-extern void switch_context(proc_u32 **old_stack, proc_u32 *new_stack);
+extern void switch_context(void **old_stack, void *new_stack);
 
 #define SCHEDULER_AGE_INTERVAL 10U
 
@@ -35,19 +35,17 @@ static void copy_name(char *destination, const char *source) {
 
 static proc_u32 effective_priority(const pcb_t *task) {
     proc_u32 boost = task->age_ticks / SCHEDULER_AGE_INTERVAL;
-    proc_u32 priority = task->priority + boost;
-    return priority > PROC_PRIORITY_MAX ? PROC_PRIORITY_MAX : priority;
+    return boost >= task->priority ? PROC_PRIORITY_MIN : task->priority - boost;
 }
 
 static proc_u32 waiting_priority(const pcb_t *task) {
     proc_u32 boost = task->wait_ticks / SCHEDULER_AGE_INTERVAL;
-    proc_u32 priority = task->priority + boost;
-    return priority > PROC_PRIORITY_MAX ? PROC_PRIORITY_MAX : priority;
+    return boost >= task->priority ? PROC_PRIORITY_MIN : task->priority - boost;
 }
 
 static pcb_t *choose_next(void) {
     proc_u32 offset;
-    proc_u32 best_priority = 0U;
+    proc_u32 best_priority = 0xFFFFFFFFU;
     pcb_t *best = 0;
     for (offset = 1U; offset <= PROC_MAX_TASKS; ++offset) {
         proc_u32 index = (scan_after + offset) % PROC_MAX_TASKS;
@@ -55,7 +53,7 @@ static pcb_t *choose_next(void) {
         proc_u32 priority;
         if (candidate->state != PROC_READY && candidate->state != PROC_RUNNING) continue;
         priority = effective_priority(candidate);
-        if (best == 0 || priority > best_priority) {
+        if (best == 0 || priority < best_priority) {
             best = candidate;
             best_priority = priority;
         }
@@ -79,7 +77,7 @@ static void switch_to(pcb_t *next) {
     current_task = next;
     scan_after = (proc_u32)(next - tasks);
     slice_ticks = 0U;
-    switch_context(previous != 0 ? &previous->stack_pointer : 0, next->stack_pointer);
+    switch_context(previous != 0 ? &previous->saved_esp : 0, next->saved_esp);
 }
 
 static void thread_bootstrap(void) {
@@ -97,7 +95,7 @@ void scheduler_init(void) {
     for (index = 0U; index < PROC_MAX_TASKS; ++index) {
         tasks[index].pid = 0U;
         tasks[index].state = PROC_UNUSED;
-        tasks[index].stack_pointer = 0;
+        tasks[index].saved_esp = 0;
         tasks[index].entry = 0;
         tasks[index].argument = 0;
         tasks[index].wait_object = 0;
@@ -110,7 +108,7 @@ void scheduler_init(void) {
     copy_name(tasks[0].name, "kernel");
     tasks[0].pid = 0U;
     tasks[0].state = PROC_RUNNING;
-    tasks[0].priority = PROC_PRIORITY_MIN;
+    tasks[0].priority = PROC_PRIORITY_MAX;
     current_task = &tasks[0];
     scan_after = 0U;
     slice_ticks = 0U;
@@ -152,7 +150,7 @@ int scheduler_create_thread(const char *name, proc_thread_entry_t entry,
     *--stack = 0U; /* ebx */
     *--stack = 0U; /* esi */
     *--stack = 0U; /* edi */
-    task->stack_pointer = stack;
+    task->saved_esp = stack;
     if (pid_out != 0) *pid_out = task->pid;
     irq_restore(flags);
     return 0;
@@ -167,16 +165,12 @@ void scheduler_start(void) {
 }
 
 void scheduler_yield(void) {
-    proc_u32 index;
     proc_u32 flags;
     pcb_t *next;
     if (!initialized) return;
     flags = irq_save();
     if (current_task != 0 && current_task->state == PROC_RUNNING)
         current_task->state = PROC_READY;
-    for (index = 0U; index < PROC_MAX_TASKS; ++index)
-        if (tasks[index].state == PROC_READY && tasks[index].age_ticks < 0xFFFFFFFFU)
-            ++tasks[index].age_ticks;
     next = choose_next();
     if (next == 0) {
         if (current_task != 0 && current_task->state == PROC_READY) next = current_task;
@@ -205,7 +199,7 @@ void scheduler_tick(void) {
     }
     next = choose_next();
     if (next != 0 && next != current_task &&
-        effective_priority(next) > effective_priority(current_task)) {
+        effective_priority(next) < effective_priority(current_task)) {
         switch_to(next);
         irq_restore(flags);
         return;
@@ -266,7 +260,7 @@ proc_pid_t scheduler_wake_one(void *wait_object) {
     for (index = 1U; index < PROC_MAX_TASKS; ++index) {
         pcb_t *task = &tasks[index];
         if (task->state == PROC_BLOCKED && task->wait_object == wait_object &&
-            (best == 0 || waiting_priority(task) > waiting_priority(best))) best = task;
+            (best == 0 || waiting_priority(task) < waiting_priority(best))) best = task;
     }
     if (best != 0) {
         best->state = PROC_READY;
@@ -291,6 +285,35 @@ const pcb_t *scheduler_find(proc_pid_t pid) {
         if (tasks[index].pid == pid && tasks[index].state != PROC_UNUSED &&
             tasks[index].state != PROC_TERMINATED) return &tasks[index];
     return 0;
+}
+
+pcb_t *scheduler_task_at(unsigned int slot) {
+    if (!initialized || slot >= PROC_MAX_TASKS) return 0;
+    return &tasks[slot];
+}
+
+int scheduler_set_task_state(proc_pid_t pid, proc_state_t state) {
+    proc_u32 flags;
+    pcb_t *task;
+    if (!initialized || (state != PROC_READY && state != PROC_RUNNING)) return -1;
+    flags = irq_save();
+    task = (pcb_t *)scheduler_find(pid);
+    if (task == 0) { irq_restore(flags); return -1; }
+    if (task->state == state) { irq_restore(flags); return 0; }
+    if (state == PROC_READY && task->state == PROC_BLOCKED) {
+        task->wait_object = 0;
+        task->state = PROC_READY;
+        deadlock_end_wait(pid);
+        irq_restore(flags);
+        return 0;
+    }
+    if (state == PROC_RUNNING && task == current_task && task->state == PROC_READY) {
+        task->state = PROC_RUNNING;
+        irq_restore(flags);
+        return 0;
+    }
+    irq_restore(flags);
+    return -1;
 }
 
 void scheduler_list(scheduler_list_callback_t callback, void *context) {
