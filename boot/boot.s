@@ -1,15 +1,21 @@
 bits 32
 
+MBOOT_PAGE_ALIGN  equ 1 << 0
+MBOOT_MEM_INFO    equ 1 << 1
+MBOOT_HEADER_MAGIC equ 0x1BADB002
+MBOOT_HEADER_FLAGS equ (MBOOT_PAGE_ALIGN | MBOOT_MEM_INFO)
+MBOOT_CHECKSUM     equ -(MBOOT_HEADER_MAGIC + MBOOT_HEADER_FLAGS)
+
 section .multiboot
 align 4
-    dd 0x1BADB002              ; Magic number Multiboot
-    dd 0x00                    ; Flags
-    dd -(0x1BADB002 + 0x00)    ; Checksum
+    dd MBOOT_HEADER_MAGIC
+    dd MBOOT_HEADER_FLAGS
+    dd MBOOT_CHECKSUM
 
 section .bss
 align 16
 stack_bottom:
-    resb 16384                 ; 16 KB de pila
+    resb 16384 ; 16 KiB de pila del kernel
 stack_top:
 
 section .text
@@ -18,6 +24,8 @@ extern kernel_main
 
 _start:
     mov esp, stack_top
+    push ebx ; Puntero a multiboot_info_t
+    push eax ; Magic number 0x2BADB002
     call kernel_main
     cli
 .hang:
