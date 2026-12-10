@@ -11,7 +11,8 @@ intended to run in QEMU.
 - `mm/`: physical frame allocation and initial paging support.
 - `fs/`: in-memory virtual file system (RamFS).
 - `shell/`: callback-driven interactive command shell.
-- `proc/`: process scheduling and concurrency modules.
+- `proc/`: kernel threads, priority round-robin scheduling, synchronization,
+  and deadlock detection/recovery.
 - `docs/`: implementation and integration notes.
 
 The kernel entry currently prints directly to VGA. The memory, filesystem, and
@@ -31,3 +32,5 @@ make run
 
 See [`docs/mm-vfs-shell.md`](docs/mm-vfs-shell.md) for module APIs, limits,
 initialization order, and the integration contract with the other team members.
+See [`docs/proc-sched.md`](docs/proc-sched.md) for the process and concurrency
+module, scheduler hookup, synchronization API, and shell commands.
