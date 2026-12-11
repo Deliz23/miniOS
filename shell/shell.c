@@ -89,7 +89,7 @@ static int parse_hex(const char *text, unsigned int *value_out) {
 }
 
 static void write_error(const char *message) {
-    write_text("error: ");
+    write_text("Error: ");
     write_text(message);
     write_text("\n");
 }
@@ -111,18 +111,12 @@ static int tokenize(char *line, char *argv[], int max_args) {
 
 static void command_help(void) {
     shell_size_t index;
-    write_text("Built-in commands:\n");
-    write_text("  help                 show this help\n");
-    write_text("  clear                clear the console\n");
-    write_text("  mem                  show physical frame usage\n");
-    write_text("  memtest              allocate, map, and free one frame\n");
-    write_text("  pageinfo <hex>       inspect a virtual page mapping\n");
-    write_text("  ls                   list files in RamFS\n");
-    write_text("  touch <name>         create an empty file\n");
-    write_text("  write <name> <text>  replace a file's contents\n");
-    write_text("  cat <name>           display a file\n");
-    write_text("  rm <name>            remove a file\n");
-    write_text("  echo <text>          display text\n");
+    write_text("Comandos disponibles:\n");
+    write_text(" Consola: help, clear, echo <texto>\n");
+    write_text(" Memoria: mem, memtest, pageinfo <direccion_hex>\n");
+    write_text(" Archivos: ls, touch <nombre>, write <nombre> <texto>\n");
+    write_text("           cat <nombre>, rm <nombre>\n");
+    write_text("Procesos y sincronizacion: comandos registrados abajo\n");
     for (index = 0U; index < SHELL_COMMAND_MAX; ++index) {
         if (extension_commands[index].used) {
             write_text("  ");
@@ -144,7 +138,7 @@ static void list_file(const char *name, vfs_size_t size, void *context) {
 
 static int command_mem(void) {
     if (!pmm_is_initialized()) {
-        write_error("physical memory manager is not initialized");
+        write_error("el gestor de memoria fisica no esta inicializado");
         return -1;
     }
     write_text("Marcos fisicos (4 KiB):\n");
@@ -176,11 +170,11 @@ static int command_pageinfo(int argc, char *argv[]) {
         write_error("la pagina no esta presente o la paginacion no esta activa");
         return -1;
     }
-    write_text("Virtual ");
+    write_text("Virtual: ");
     write_hex(virtual_address);
-    write_text(" -> fisica ");
+    write_text("\nFisica:  ");
     write_hex(physical_address);
-    write_text(" | permisos: ");
+    write_text("\nPermisos: ");
     write_text((flags & PAGING_WRITABLE) != 0U ? "lectura/escritura" : "solo lectura");
     write_text((flags & PAGING_USER) != 0U ? ", usuario\n" : ", kernel\n");
     return 0;
@@ -258,17 +252,17 @@ static int command_write(int argc, char *argv[]) {
     char content[SHELL_LINE_MAX];
     int result;
     if (argc < 3) {
-        write_error("usage: write <name> <text>");
+        write_error("uso: write <nombre> <texto>");
         return -1;
     }
     for (index = 2U; index < (shell_size_t)argc; ++index)
         length += str_length(argv[index]) + (index + 1U < (shell_size_t)argc ? 1U : 0U);
     if (length > VFS_FILE_MAX_SIZE) {
-        write_error("text exceeds the RamFS file limit");
+        write_error("el texto supera el limite del archivo RamFS");
         return -1;
     }
     if (length >= SHELL_LINE_MAX) {
-        write_error("text exceeds the shell line limit");
+        write_error("el texto supera el limite de la linea");
         return -1;
     }
     length = 0U;
@@ -280,8 +274,8 @@ static int command_write(int argc, char *argv[]) {
     }
     content[length] = '\0';
     result = vfs_write(argv[1], content, length);
-    if (result != VFS_OK) write_error("could not write file");
-    else write_text("file updated\n");
+    if (result != VFS_OK) write_error("no se pudo escribir el archivo");
+    else write_text("Archivo actualizado.\n");
     return result;
 }
 
@@ -328,14 +322,14 @@ int shell_execute_line(char *line) {
     if (argc == 0) return 0;
 
     if (str_equal(argv[0], "help")) {
-        if (argc != 1) { write_error("usage: help"); return -1; }
+        if (argc != 1) { write_error("uso: help"); return -1; }
         command_help();
     } else if (str_equal(argv[0], "clear")) {
-        if (argc != 1) { write_error("usage: clear"); return -1; }
+        if (argc != 1) { write_error("uso: clear"); return -1; }
         if (shell_io.clear != 0) shell_io.clear(shell_io.context);
         else write_text("\n\n\n\n");
     } else if (str_equal(argv[0], "mem")) {
-        if (argc != 1) { write_error("usage: mem"); return -1; }
+        if (argc != 1) { write_error("uso: mem"); return -1; }
         command_mem();
     } else if (str_equal(argv[0], "memtest")) {
         if (argc != 1) { write_error("uso: memtest"); return -1; }
@@ -344,25 +338,25 @@ int shell_execute_line(char *line) {
         (void)command_pageinfo(argc, argv);
     } else if (str_equal(argv[0], "ls")) {
         int result;
-        if (argc != 1) { write_error("usage: ls"); return -1; }
+        if (argc != 1) { write_error("uso: ls"); return -1; }
         result = vfs_list(list_file, 0);
-        if (result != VFS_OK) write_error("RamFS is not initialized");
+        if (result != VFS_OK) write_error("RamFS no esta inicializado");
     } else if (str_equal(argv[0], "touch")) {
         int result;
-        if (argc != 2) { write_error("usage: touch <name>"); return -1; }
+        if (argc != 2) { write_error("uso: touch <nombre>"); return -1; }
         result = vfs_create(argv[1]);
-        if (result == VFS_OK) write_text("file created\n");
-        else if (result == VFS_ERR_EXISTS) write_error("file already exists");
-        else write_error("could not create file");
+        if (result == VFS_OK) write_text("Archivo creado.\n");
+        else if (result == VFS_ERR_EXISTS) write_error("el archivo ya existe");
+        else write_error("no se pudo crear el archivo");
     } else if (str_equal(argv[0], "write")) {
         command_write(argc, argv);
     } else if (str_equal(argv[0], "cat")) {
         char content[VFS_FILE_MAX_SIZE + 1U];
         vfs_size_t bytes_read = 0U;
         int result;
-        if (argc != 2) { write_error("usage: cat <name>"); return -1; }
+        if (argc != 2) { write_error("uso: cat <nombre>"); return -1; }
         result = vfs_read(argv[1], content, VFS_FILE_MAX_SIZE, &bytes_read);
-        if (result != VFS_OK) write_error("file not found or RamFS is unavailable");
+        if (result != VFS_OK) write_error("archivo inexistente o RamFS no disponible");
         else {
             content[bytes_read] = '\0';
             write_text(content);
@@ -370,12 +364,12 @@ int shell_execute_line(char *line) {
         }
     } else if (str_equal(argv[0], "rm")) {
         int result;
-        if (argc != 2) { write_error("usage: rm <name>"); return -1; }
+        if (argc != 2) { write_error("uso: rm <nombre>"); return -1; }
         result = vfs_remove(argv[1]);
-        if (result == VFS_OK) write_text("file removed\n");
-        else write_error("file not found or RamFS is unavailable");
+        if (result == VFS_OK) write_text("Archivo eliminado.\n");
+        else write_error("archivo inexistente o RamFS no disponible");
     } else if (str_equal(argv[0], "echo")) {
-        if (argc < 2) { write_error("usage: echo <text>"); return -1; }
+        if (argc < 2) { write_error("uso: echo <texto>"); return -1; }
         for (index = 1U; index < (shell_size_t)argc; ++index) {
             if (index > 1U) write_text(" ");
             write_text(argv[index]);
@@ -386,7 +380,7 @@ int shell_execute_line(char *line) {
             if (extension_commands[index].used && str_equal(argv[0], extension_commands[index].name))
                 return extension_commands[index].handler(argc, (const char *const *)argv, &shell_io);
         }
-        write_error("unknown command (try 'help')");
+        write_error("comando desconocido (escribe 'help')");
         return -1;
     }
     return 0;
