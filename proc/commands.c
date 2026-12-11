@@ -253,6 +253,7 @@ static int command_procdemo(int argc, const char *const argv[], const shell_io_t
         scheduler_get_stats(&before);
         io->write(io->context, "Turnos Round Robin (A, B, C), prioridad 2:\n");
         scheduler_yield();
+        io->write(io->context, "\n");
         scheduler_get_stats(&after);
         io->write(io->context, "Cambios de contexto en la demo: ");
         write_number(io, after.context_switches - before.context_switches);
