@@ -102,7 +102,7 @@ Comandos de archivos: `ls`, `touch <nombre>`, `write <nombre> <texto>`, `cat <no
 
 ## Cobertura de la consigna
 
-| Requisito del proyecto | Implementacion en miniOS |
+| Requisito del proyecto | Implementación en miniOS |
 | --- | --- |
 | Kernel y proceso de arranque | Kernel x86 de 32 bits con arranque Multiboot por GRUB. |
 | Shell con comandos propios | Consola interactiva con comandos de memoria, archivos y procesos. |
@@ -114,31 +114,45 @@ Comandos de archivos: `ls`, `touch <nombre>`, `write <nombre> <texto>`, `cat <no
 | Sistema de archivos virtual | RamFS en memoria para crear, listar, leer, escribir y eliminar archivos. |
 | Detección y gestión de deadlocks | Detección de ciclos de mutex y resolución finalizando una tarea víctima. |
 
-## Capturas
+## Recorrido visual
+
+### 1. Inicio y comandos
 
 ![Shell y comandos disponibles](docs/screenshots/01-shell-help.png)
 
-El kernel arranca y `help` presenta los comandos de consola, memoria, archivos y procesos disponibles.
+- El kernel arranca y `help` agrupa los comandos de consola, memoria, archivos y procesos.
+
+### 2. Memoria y paginación
 
 ![Asignación de marcos y consulta de paginación](docs/screenshots/02-memory-paging.png)
 
-`mem` muestra los marcos utilizables y libres. `pageinfo` consulta una traducción virtual-física, y `memtest` asigna, mapea y libera un marco; el contador de marcos libres vuelve al valor inicial.
+- `mem` informa los marcos disponibles; `pageinfo` consulta una traducción virtual-física.
+- `memtest` asigna, mapea y libera un marco. El contador de marcos libres queda igual que al inicio.
+
+### 3. Archivos en RamFS
 
 ![Crear, escribir, leer y listar archivos en RamFS](docs/screenshots/03-files.png)
 
-La shell crea `saludo`, escribe texto, lo lee con `cat` y lista el archivo y su tamano con `ls`.
+- Se crea `saludo`, se escribe texto, se lee con `cat` y se comprueba su tamaño con `ls`.
+
+### 4. Métricas del planificador
 
 ![Métricas del planificador](docs/screenshots/04-scheduler.png)
 
-Tres hilos de igual prioridad avanzan cuatro ticks cada uno. La salida muestra su avance, los ticks del PIT, los cambios de contexto y el estado de las tareas.
+- Tres hilos de igual prioridad avanzan cuatro ticks cada uno.
+- La salida presenta los ticks PIT, los cambios de contexto y el estado de las tareas.
+
+### 5. Detección de interbloqueos
 
 ![Detección y resolución de interbloqueo](docs/screenshots/05-deadlock.png)
 
-Dos hilos quedan esperando mutex en ciclo. El detector informa los PID implicados y `deadlock resolve` termina la tarea elegida para liberar los recursos.
+- Dos hilos quedan bloqueados esperando mutex en ciclo. El sistema detecta el ciclo y `deadlock resolve` finaliza una tarea para liberar los recursos.
+
+### 6. Turnos Round Robin
 
 ![Demostración Round Robin](docs/screenshots/06-round-robin.png)
 
-La secuencia `A B C` muestra los turnos de tres hilos con la misma prioridad; al final aparecen los cambios de contexto registrados durante la demo.
+- La secuencia `A B C` permite ver cómo se turnan tres hilos de la misma prioridad; después se muestran los cambios de contexto.
 
 ## Cierre
 
