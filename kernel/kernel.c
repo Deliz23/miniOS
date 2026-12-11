@@ -37,6 +37,15 @@ typedef struct {
 
 extern uint8_t kernel_end;
 
+static void kernel_halt(const char *reason) {
+    vga_set_color(0x0C, 0x00);
+    vga_puts("[FATAL] ");
+    vga_puts(reason);
+    vga_puts("\nSistema detenido.\n");
+    __asm__ volatile("cli");
+    for (;;) __asm__ volatile("hlt");
+}
+
 static pmm_size_t parse_multiboot_regions(uint32_t magic, uint32_t addr,
                                           pmm_region_t *out_regions,
                                           pmm_size_t max_regions) {
@@ -86,13 +95,13 @@ void kernel_main(uint32_t magic, uint32_t addr) {
     if (pmm_init(regions, region_count, reserved_end) == 0) {
         vga_puts("[OK] PMM inicializado\n");
     } else {
-        vga_puts("[ERR] Fallo en PMM\n");
+        kernel_halt("fallo al inicializar el PMM");
     }
 
     if (paging_init_identity() == 0) {
         vga_puts("[OK] Paginacion 32-bit identity-map (4 MiB) activa\n");
     } else {
-        vga_puts("[ERR] Fallo en paginacion\n");
+        kernel_halt("fallo al activar paginacion");
     }
 
     vfs_init();
@@ -100,7 +109,7 @@ void kernel_main(uint32_t magic, uint32_t addr) {
         vga_puts("[OK] RamFS virtual inicializado\n");
     }
 
-    proc_init();
+    if (proc_init() != 0) kernel_halt("fallo al inicializar procesos");
 
     shell_io_t io = {
         .context   = 0,
@@ -109,8 +118,9 @@ void kernel_main(uint32_t magic, uint32_t addr) {
         .clear     = console_clear
     };
 
-    shell_init(&io);
-    proc_register_shell_commands();
+    if (shell_init(&io) != 0) kernel_halt("fallo al inicializar el shell");
+    if (proc_register_shell_commands() != 0)
+        kernel_halt("fallo al registrar comandos de procesos");
 
     timer_init(100U); // 100 Hz (10 ms por tick)
     keyboard_init();

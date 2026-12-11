@@ -8,7 +8,12 @@ extern timer_irq_callback
 extern keyboard_irq_callback
 
 isr_default:
-    iret
+    ; Never return from an unhandled exception: some faults push an error code,
+    ; so a plain iret would corrupt the stack and may triple-fault the machine.
+    cli
+.halt:
+    hlt
+    jmp .halt
 
 irq0_handler:
     pushad
