@@ -1,6 +1,9 @@
 #include "shell.h"
 #include "../fs/vfs.h"
 #include "../mm/pmm.h"
+#include "../mm/paging.h"
+
+#define SHELL_MEMTEST_VIRTUAL_ADDRESS 0x00400000U
 
 typedef struct {
     int used;
@@ -53,6 +56,38 @@ static void write_uint(unsigned int value) {
     }
 }
 
+static void write_hex(unsigned int value) {
+    static const char digits[] = "0123456789ABCDEF";
+    int shift;
+    write_text("0x");
+    for (shift = 28; shift >= 0; shift -= 4) {
+        char character[2];
+        character[0] = digits[(value >> shift) & 0x0FU];
+        character[1] = '\0';
+        write_text(character);
+    }
+}
+
+static int parse_hex(const char *text, unsigned int *value_out) {
+    unsigned int value = 0U;
+    shell_size_t index = 0U;
+    if (text == 0 || value_out == 0) return -1;
+    if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) index = 2U;
+    if (text[index] == '\0') return -1;
+    for (; text[index] != '\0'; ++index) {
+        unsigned int digit;
+        char character = text[index];
+        if (character >= '0' && character <= '9') digit = (unsigned int)(character - '0');
+        else if (character >= 'a' && character <= 'f') digit = (unsigned int)(character - 'a') + 10U;
+        else if (character >= 'A' && character <= 'F') digit = (unsigned int)(character - 'A') + 10U;
+        else return -1;
+        if (value > (0xFFFFFFFFU - digit) / 16U) return -1;
+        value = value * 16U + digit;
+    }
+    *value_out = value;
+    return 0;
+}
+
 static void write_error(const char *message) {
     write_text("error: ");
     write_text(message);
@@ -80,6 +115,8 @@ static void command_help(void) {
     write_text("  help                 show this help\n");
     write_text("  clear                clear the console\n");
     write_text("  mem                  show physical frame usage\n");
+    write_text("  memtest              allocate, map, and free one frame\n");
+    write_text("  pageinfo <hex>       inspect a virtual page mapping\n");
     write_text("  ls                   list files in RamFS\n");
     write_text("  touch <name>         create an empty file\n");
     write_text("  write <name> <text>  replace a file's contents\n");
@@ -110,14 +147,109 @@ static int command_mem(void) {
         write_error("physical memory manager is not initialized");
         return -1;
     }
-    write_text("Physical frames: ");
-    write_uint(pmm_used_frames());
-    write_text(" used / ");
+    write_text("Marcos fisicos (4 KiB):\n");
+    write_text("  Total utilizables: ");
     write_uint(pmm_total_frames());
-    write_text(" total, ");
+    write_text("\n  Usados o reservados: ");
+    write_uint(pmm_used_frames());
+    write_text("\n  Libres: ");
     write_uint(pmm_free_frames());
-    write_text(" free\n");
+    write_text("\n  Paginacion: ");
+    if (paging_is_enabled()) {
+        write_text("activa, 32 bits, paginas de 4096 bytes\n");
+        write_text("  Identity map: primeros 4 MiB\n");
+    } else {
+        write_text("inactiva\n");
+    }
     return 0;
+}
+
+static int command_pageinfo(int argc, char *argv[]) {
+    unsigned int virtual_address;
+    unsigned int physical_address;
+    unsigned int flags;
+    if (argc != 2 || parse_hex(argv[1], &virtual_address) != 0) {
+        write_error("uso: pageinfo <direccion_hex>, por ejemplo pageinfo 0xB8000");
+        return -1;
+    }
+    if (paging_query(virtual_address, &physical_address, &flags) != 0) {
+        write_error("la pagina no esta presente o la paginacion no esta activa");
+        return -1;
+    }
+    write_text("Virtual ");
+    write_hex(virtual_address);
+    write_text(" -> fisica ");
+    write_hex(physical_address);
+    write_text(" | permisos: ");
+    write_text((flags & PAGING_WRITABLE) != 0U ? "lectura/escritura" : "solo lectura");
+    write_text((flags & PAGING_USER) != 0U ? ", usuario\n" : ", kernel\n");
+    return 0;
+}
+
+static int command_memtest(void) {
+    void *frame;
+    unsigned int physical_address;
+    unsigned int mapped_address;
+    unsigned int mapped_flags;
+    unsigned int free_before;
+    unsigned int free_after;
+
+    if (!pmm_is_initialized() || !paging_is_enabled()) {
+        write_error("inicializa PMM y paginacion antes de usar memtest");
+        return -1;
+    }
+    if (paging_query(SHELL_MEMTEST_VIRTUAL_ADDRESS, &mapped_address, &mapped_flags) == 0) {
+        write_error("la direccion de prueba ya esta ocupada");
+        return -1;
+    }
+
+    free_before = pmm_free_frames();
+    frame = pmm_alloc_frame();
+    if (frame == 0) {
+        write_error("no quedan marcos fisicos libres");
+        return -1;
+    }
+    physical_address = (unsigned int)(unsigned long)frame;
+    write_text("1. Marco asignado: ");
+    write_hex(physical_address);
+    write_text("\n");
+
+    if (paging_map(SHELL_MEMTEST_VIRTUAL_ADDRESS, physical_address,
+                   PAGING_PRESENT | PAGING_WRITABLE) != 0) {
+        (void)pmm_free_frame(physical_address);
+        write_error("no se pudo crear el mapeo de prueba");
+        return -1;
+    }
+    if (paging_query(SHELL_MEMTEST_VIRTUAL_ADDRESS, &mapped_address, &mapped_flags) != 0 ||
+        mapped_address != physical_address || (mapped_flags & PAGING_WRITABLE) == 0U) {
+        (void)paging_unmap(SHELL_MEMTEST_VIRTUAL_ADDRESS);
+        (void)pmm_free_frame(physical_address);
+        write_error("el mapeo no coincide con el marco asignado");
+        return -1;
+    }
+    write_text("2. Mapeado virtual ");
+    write_hex(SHELL_MEMTEST_VIRTUAL_ADDRESS);
+    write_text(" -> fisico ");
+    write_hex(mapped_address);
+    write_text("\n");
+
+    if (paging_unmap(SHELL_MEMTEST_VIRTUAL_ADDRESS) != 0) {
+        write_error("no se pudo retirar el mapeo; el marco queda reservado por seguridad");
+        return -1;
+    }
+    if (pmm_free_frame(physical_address) != 0) {
+        write_error("no se pudo devolver el marco al PMM");
+        return -1;
+    }
+    free_after = pmm_free_frames();
+    write_text("3. Mapeo retirado; marco liberado: ");
+    write_text(free_after == free_before ? "si" : "no");
+    write_text(" (libres antes/despues: ");
+    write_uint(free_before);
+    write_text("/");
+    write_uint(free_after);
+    write_text(")\n");
+    return free_after == free_before ? 0 : -1;
 }
 
 static int command_write(int argc, char *argv[]) {
@@ -205,6 +337,11 @@ int shell_execute_line(char *line) {
     } else if (str_equal(argv[0], "mem")) {
         if (argc != 1) { write_error("usage: mem"); return -1; }
         command_mem();
+    } else if (str_equal(argv[0], "memtest")) {
+        if (argc != 1) { write_error("uso: memtest"); return -1; }
+        (void)command_memtest();
+    } else if (str_equal(argv[0], "pageinfo")) {
+        (void)command_pageinfo(argc, argv);
     } else if (str_equal(argv[0], "ls")) {
         int result;
         if (argc != 1) { write_error("usage: ls"); return -1; }

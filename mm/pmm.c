@@ -5,7 +5,8 @@
 
 static unsigned char frame_bitmap[PMM_BITMAP_BYTES];
 static unsigned char usable_bitmap[PMM_BITMAP_BYTES];
-static pmm_u32 total_frames;
+static pmm_u32 frame_limit;
+static pmm_u32 usable_frames;
 static pmm_u32 free_frames;
 static pmm_u32 allocation_hint;
 static pmm_u32 reserved_frame_limit;
@@ -34,7 +35,12 @@ static int frame_is_used(pmm_u32 frame) {
 }
 
 static void set_usable(pmm_u32 frame) {
-    usable_bitmap[frame >> 3] |= (unsigned char)(1U << (frame & 7U));
+    unsigned char mask = (unsigned char)(1U << (frame & 7U));
+    unsigned char *slot = &usable_bitmap[frame >> 3];
+    if ((*slot & mask) == 0U) {
+        *slot |= mask;
+        ++usable_frames;
+    }
 }
 
 static int frame_is_usable(pmm_u32 frame) {
@@ -51,7 +57,8 @@ int pmm_init(const pmm_region_t *regions, pmm_size_t region_count,
     if (regions == 0 || region_count == 0U) return -1;
     for (index = 0U; index < PMM_BITMAP_BYTES; ++index) frame_bitmap[index] = 0xFFU;
     for (index = 0U; index < PMM_BITMAP_BYTES; ++index) usable_bitmap[index] = 0U;
-    total_frames = 0U;
+    frame_limit = 0U;
+    usable_frames = 0U;
     free_frames = 0U;
     allocation_hint = 0U;
     initialized = 0;
@@ -64,9 +71,9 @@ int pmm_init(const pmm_region_t *regions, pmm_size_t region_count,
         if (end > PMM_MAX_MEMORY_BYTES) end = PMM_MAX_MEMORY_BYTES;
         if (end > highest) highest = end;
     }
-    total_frames = (pmm_u32)(highest / PMM_PAGE_SIZE);
-    if (total_frames > PMM_MAX_FRAMES) total_frames = PMM_MAX_FRAMES;
-    if (total_frames == 0U) return -1;
+    frame_limit = (pmm_u32)(highest / PMM_PAGE_SIZE);
+    if (frame_limit > PMM_MAX_FRAMES) frame_limit = PMM_MAX_FRAMES;
+    if (frame_limit == 0U) return -1;
 
     for (index = 0U; index < region_count; ++index) {
         pmm_u64 start;
@@ -81,7 +88,7 @@ int pmm_init(const pmm_region_t *regions, pmm_size_t region_count,
         usable_end = end & ~((pmm_u64)PMM_PAGE_SIZE - 1U);
         for (; start < usable_end; start += PMM_PAGE_SIZE) {
             frame = (pmm_u32)(start / PMM_PAGE_SIZE);
-            if (frame < total_frames) {
+            if (frame < frame_limit) {
                 set_usable(frame);
                 clear_frame(frame);
             }
@@ -92,7 +99,7 @@ int pmm_init(const pmm_region_t *regions, pmm_size_t region_count,
     if (reserved_frame < PMM_MIN_RESERVED_BYTES) reserved_frame = PMM_MIN_RESERVED_BYTES;
     reserved_frame = (reserved_frame + PMM_PAGE_SIZE - 1U) & ~(PMM_PAGE_SIZE - 1U);
     reserved_frame_limit = reserved_frame / PMM_PAGE_SIZE;
-    for (frame = 0U; frame < total_frames && frame * PMM_PAGE_SIZE < reserved_frame; ++frame)
+    for (frame = 0U; frame < frame_limit && frame * PMM_PAGE_SIZE < reserved_frame; ++frame)
         set_frame(frame);
 
     initialized = 1;
@@ -102,11 +109,11 @@ int pmm_init(const pmm_region_t *regions, pmm_size_t region_count,
 void *pmm_alloc_frame(void) {
     pmm_u32 checked;
     if (!initialized || free_frames == 0U) return 0;
-    for (checked = 0U; checked < total_frames; ++checked) {
-        pmm_u32 frame = (allocation_hint + checked) % total_frames;
+    for (checked = 0U; checked < frame_limit; ++checked) {
+        pmm_u32 frame = (allocation_hint + checked) % frame_limit;
         if (!frame_is_used(frame)) {
             set_frame(frame);
-            allocation_hint = (frame + 1U) % total_frames;
+            allocation_hint = (frame + 1U) % frame_limit;
             return (void *)(frame * PMM_PAGE_SIZE);
         }
     }
@@ -117,14 +124,14 @@ int pmm_free_frame(pmm_u32 physical_address) {
     pmm_u32 frame;
     if (!initialized || (physical_address & (PMM_PAGE_SIZE - 1U)) != 0U) return -1;
     frame = physical_address / PMM_PAGE_SIZE;
-    if (frame >= total_frames || frame < reserved_frame_limit || !frame_is_usable(frame)) return -1;
+    if (frame >= frame_limit || frame < reserved_frame_limit || !frame_is_usable(frame)) return -1;
     if (!frame_is_used(frame)) return -1;
     clear_frame(frame);
     if (frame < allocation_hint) allocation_hint = frame;
     return 0;
 }
 
-pmm_u32 pmm_total_frames(void) { return initialized ? total_frames : 0U; }
+pmm_u32 pmm_total_frames(void) { return initialized ? usable_frames : 0U; }
 pmm_u32 pmm_free_frames(void) { return initialized ? free_frames : 0U; }
-pmm_u32 pmm_used_frames(void) { return initialized ? total_frames - free_frames : 0U; }
+pmm_u32 pmm_used_frames(void) { return initialized ? usable_frames - free_frames : 0U; }
 int pmm_is_initialized(void) { return initialized; }

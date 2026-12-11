@@ -24,6 +24,7 @@ int pmm_init(const pmm_region_t *regions, pmm_size_t region_count,
              pmm_u32 reserved_end);
 void *pmm_alloc_frame(void);
 int pmm_free_frame(pmm_u32 physical_address);
+/* Counts usable RAM frames from the bootloader map, including reserved ones. */
 pmm_u32 pmm_total_frames(void);
 pmm_u32 pmm_free_frames(void);
 pmm_u32 pmm_used_frames(void);

@@ -13,6 +13,9 @@ int paging_init_identity(void);
 /* Maps/unmaps 4 KiB pages below the 1 GiB virtual-address limit. */
 int paging_map(paging_u32 virtual_address, paging_u32 physical_address, paging_u32 flags);
 int paging_unmap(paging_u32 virtual_address);
+/* Returns 0 for a present page and fills the physical address and low flags. */
+int paging_query(paging_u32 virtual_address, paging_u32 *physical_address,
+                 paging_u32 *flags);
 int paging_is_enabled(void);
 
 #endif
