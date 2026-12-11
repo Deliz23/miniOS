@@ -20,7 +20,6 @@ miniOS es un kernel educativo de 32 bits para x86, escrito en C y Assembly. Arra
 - Shell con comandos de memoria, archivos, procesos y sincronización.
 - Hilos de kernel con Round Robin por prioridad, quantum de 5 ticks, envejecimiento, métricas, mutex, semáforos y demostración de interbloqueo.
 
-Es una base didáctica: no ofrece procesos de usuario, protección entre tareas, almacenamiento persistente ni una interfaz gráfica.
 
 ## Compilar
 
