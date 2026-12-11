@@ -87,11 +87,31 @@ int paging_unmap(paging_u32 virtual_address) {
     directory_index = virtual_address >> 22;
     if (directory_index >= PAGING_TABLE_POOL_SIZE ||
         (page_directory[directory_index] & PAGING_PRESENT) == 0U) return -1;
-    table = (paging_u32 *)(page_directory[directory_index] & PAGING_ADDRESS_MASK);
+    table = page_tables[page_table_owner[directory_index]];
     page_index = (virtual_address >> 12) & 0x3FFU;
     if ((table[page_index] & PAGING_PRESENT) == 0U) return -1;
     table[page_index] = 0U;
     __asm__ volatile("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    return 0;
+}
+
+int paging_query(paging_u32 virtual_address, paging_u32 *physical_address,
+                 paging_u32 *flags) {
+    paging_u32 directory_index;
+    paging_u32 page_index;
+    paging_u32 entry;
+    paging_u32 *table;
+    if (!enabled || physical_address == 0 || flags == 0) return -1;
+    directory_index = virtual_address >> 22;
+    if (directory_index >= PAGING_TABLE_POOL_SIZE ||
+        (page_directory[directory_index] & PAGING_PRESENT) == 0U) return -1;
+    table = page_tables[page_table_owner[directory_index]];
+    page_index = (virtual_address >> 12) & 0x3FFU;
+    entry = table[page_index];
+    if ((entry & PAGING_PRESENT) == 0U) return -1;
+    *physical_address = (entry & PAGING_ADDRESS_MASK) |
+                        (virtual_address & (PAGING_PAGE_SIZE - 1U));
+    *flags = entry & 0xFFFU;
     return 0;
 }
 

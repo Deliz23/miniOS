@@ -4,6 +4,8 @@
 #include "deadlock.h"
 #include "../shell/shell.h"
 
+#define DEMO_METRIC_TURNS 4U
+
 static mutex_t demo_lock_a;
 static mutex_t demo_lock_b;
 static semaphore_t demo_a_ready;
@@ -15,6 +17,10 @@ static struct {
     const shell_io_t *io;
     char label;
 } demo_rr_tasks[3];
+static struct {
+    proc_pid_t pid;
+    proc_u32 turns;
+} demo_metric_tasks[3];
 
 static void round_robin_demo(void *argument) {
     unsigned int turn;
@@ -23,6 +29,21 @@ static void round_robin_demo(void *argument) {
     char label[3] = { demo_rr_tasks[index].label, ' ', '\0' };
     for (turn = 0U; turn < 4U; ++turn) {
         io->write(io->context, label);
+        scheduler_yield();
+    }
+}
+
+static void metric_demo_worker(void *argument) {
+    const unsigned int index = *(const unsigned int *)argument;
+    scheduler_stats_t before;
+    scheduler_stats_t current;
+    proc_u32 turn;
+    for (turn = 0U; turn < DEMO_METRIC_TURNS; ++turn) {
+        scheduler_get_stats(&before);
+        do {
+            scheduler_get_stats(&current);
+        } while (current.timer_ticks == before.timer_ticks);
+        ++demo_metric_tasks[index].turns;
         scheduler_yield();
     }
 }
@@ -87,17 +108,19 @@ static void print_task(const pcb_t *task, void *context) {
     io->write(io->context, task->name);
     io->write(io->context, "  ");
     io->write(io->context, state_name(task->state));
-    io->write(io->context, "  prioridad=");
+    io->write(io->context, "  ");
     write_number(io, task->priority);
-    io->write(io->context, "  ticks=");
+    io->write(io->context, "  ");
     write_number(io, task->cpu_ticks);
+    io->write(io->context, "  ");
+    write_number(io, task->wait_ticks);
     io->write(io->context, "\n");
 }
 
 static int command_ps(int argc, const char *const argv[], const shell_io_t *io) {
     (void)argv;
     if (argc != 1) { io->write(io->context, "uso: ps\n"); return -1; }
-    io->write(io->context, "PID  NOMBRE  ESTADO  PRIORIDAD  TICKS\n");
+    io->write(io->context, "PID  NOMBRE  ESTADO  PRIORIDAD  CPU  ESPERA\n");
     scheduler_list(print_task, (void *)io);
     return 0;
 }
@@ -133,11 +156,28 @@ static int command_kill(int argc, const char *const argv[], const shell_io_t *io
 
 static int command_sched(int argc, const char *const argv[], const shell_io_t *io) {
     const pcb_t *current;
-    (void)argv;
-    if (argc != 1) { io->write(io->context, "uso: sched\n"); return -1; }
-    io->write(io->context, "Planificacion: Round Robin (prioridad 0 alta, 3 baja), quantum=");
+    scheduler_stats_t stats;
+    if (argc > 2 || (argc == 2 && !text_equal(argv[1], "stats") &&
+                      !text_equal(argv[1], "reset"))) {
+        io->write(io->context, "uso: sched [stats|reset]\n");
+        return -1;
+    }
+    if (argc == 2 && text_equal(argv[1], "reset")) {
+        scheduler_reset_stats();
+        io->write(io->context, "Contadores del planificador reiniciados.\n");
+        return 0;
+    }
+    scheduler_get_stats(&stats);
+    io->write(io->context, "Politica: prioridades + Round Robin por nivel.\n");
+    io->write(io->context, "Prioridad 0 es la mas alta; 3, la mas baja.\n");
+    io->write(io->context, "Quantum: ");
     write_number(io, PROC_TIME_SLICE_TICKS);
-    io->write(io->context, " ticks, envejecimiento cada 10 ticks.\nTareas activas: ");
+    io->write(io->context, " ticks; envejecimiento cada 10 ticks.\n");
+    io->write(io->context, "Ticks del temporizador: ");
+    write_number(io, stats.timer_ticks);
+    io->write(io->context, "\nCambios de contexto: ");
+    write_number(io, stats.context_switches);
+    io->write(io->context, "\nTareas activas: ");
     write_number(io, scheduler_task_count());
     current = scheduler_current();
     io->write(io->context, "\nTarea actual: PID ");
@@ -155,44 +195,50 @@ static int command_deadlock(int argc, const char *const argv[], const shell_io_t
         return -1;
     }
     result = deadlock_detect(&report);
-    if (result < 0) { io->write(io->context, "error al revisar esperas\n"); return -1; }
+    if (result < 0) { io->write(io->context, "Error al revisar las esperas.\n"); return -1; }
     if (result == 0) { io->write(io->context, "No se detectaron deadlocks.\n"); return 0; }
     if (argc == 2) {
         proc_pid_t victim = 0U;
         result = deadlock_resolve(&victim);
         if (result == 1) {
-            io->write(io->context, "Deadlock resuelto: terminado PID ");
+            io->write(io->context, "Interbloqueo resuelto: finalizado PID ");
             write_number(io, victim);
             io->write(io->context, " y liberados sus mutex.\n");
             return 0;
         }
-        io->write(io->context, "No se pudo resolver el deadlock.\n");
+        io->write(io->context, "No se pudo resolver el interbloqueo.\n");
         return -1;
     }
-    io->write(io->context, "Deadlock detectado; ciclo de PID:");
+    io->write(io->context, "Interbloqueo detectado; ciclo de PID:");
     for (index = 0U; index < report.count; ++index) {
         io->write(io->context, " ");
         write_number(io, report.tasks[index]);
     }
-    io->write(io->context, "\nUse: deadlock resolve\n");
+    io->write(io->context, "\nEscribe: deadlock resolve\n");
     return 1;
 }
 
 static int command_procdemo(int argc, const char *const argv[], const shell_io_t *io) {
     unsigned int index;
-    if (argc != 2 || (!text_equal(argv[1], "deadlock") && !text_equal(argv[1], "rr"))) {
-        io->write(io->context, "uso: procdemo rr|deadlock\n");
+    if (argc != 2 || (!text_equal(argv[1], "deadlock") &&
+                      !text_equal(argv[1], "rr") && !text_equal(argv[1], "metricas"))) {
+        io->write(io->context, "uso: procdemo rr|metricas|deadlock\n");
         return -1;
     }
     if (scheduler_find(demo_pid_a) != 0 || scheduler_find(demo_pid_b) != 0 ||
         scheduler_find(demo_rr_pids[0]) != 0 || scheduler_find(demo_rr_pids[1]) != 0 ||
-        scheduler_find(demo_rr_pids[2]) != 0) {
+        scheduler_find(demo_rr_pids[2]) != 0 ||
+        scheduler_find(demo_metric_tasks[0].pid) != 0 ||
+        scheduler_find(demo_metric_tasks[1].pid) != 0 ||
+        scheduler_find(demo_metric_tasks[2].pid) != 0) {
         io->write(io->context, "la demostracion anterior aun esta activa\n");
         return -1;
     }
     if (text_equal(argv[1], "rr")) {
         static const unsigned int indexes[3] = { 0U, 1U, 2U };
         static const char labels[3] = { 'A', 'B', 'C' };
+        scheduler_stats_t before;
+        scheduler_stats_t after;
         for (index = 0U; index < 3U; ++index) {
             demo_rr_tasks[index].io = io;
             demo_rr_tasks[index].label = labels[index];
@@ -204,8 +250,52 @@ static int command_procdemo(int argc, const char *const argv[], const shell_io_t
                 return -1;
             }
         }
-        io->write(io->context, "Turnos Round Robin (A, B, C):\n");
+        scheduler_get_stats(&before);
+        io->write(io->context, "Turnos Round Robin (A, B, C), prioridad 2:\n");
         scheduler_yield();
+        io->write(io->context, "\n");
+        scheduler_get_stats(&after);
+        io->write(io->context, "Cambios de contexto en la demo: ");
+        write_number(io, after.context_switches - before.context_switches);
+        io->write(io->context, "\nTicks del temporizador: ");
+        write_number(io, after.timer_ticks - before.timer_ticks);
+        io->write(io->context, "\n");
+        return 0;
+    }
+    if (text_equal(argv[1], "metricas")) {
+        static const unsigned int indexes[3] = { 0U, 1U, 2U };
+        static const char *const names[3] = { "hilo-A", "hilo-B", "hilo-C" };
+        scheduler_stats_t before;
+        scheduler_stats_t after;
+        for (index = 0U; index < 3U; ++index) {
+            demo_metric_tasks[index].pid = 0xFFFFFFFFU;
+            demo_metric_tasks[index].turns = 0U;
+            if (scheduler_create_thread(names[index], metric_demo_worker,
+                                        (void *)&indexes[index], 2U,
+                                        &demo_metric_tasks[index].pid) != 0) {
+                while (index > 0U)
+                    (void)scheduler_kill(demo_metric_tasks[--index].pid);
+                io->write(io->context, "no hay espacio para iniciar la demo\n");
+                return -1;
+            }
+        }
+        scheduler_get_stats(&before);
+        io->write(io->context, "Tres hilos de igual prioridad; cada uno espera 4 ticks PIT.\n");
+        scheduler_yield();
+        scheduler_get_stats(&after);
+        io->write(io->context, "HILO   PID   TICKS\n");
+        for (index = 0U; index < 3U; ++index) {
+            io->write(io->context, names[index]);
+            io->write(io->context, "  ");
+            write_number(io, demo_metric_tasks[index].pid);
+            io->write(io->context, "  ");
+            write_number(io, demo_metric_tasks[index].turns);
+            io->write(io->context, "\n");
+        }
+        io->write(io->context, "Cambios de contexto: ");
+        write_number(io, after.context_switches - before.context_switches);
+        io->write(io->context, "\nTicks del temporizador: ");
+        write_number(io, after.timer_ticks - before.timer_ticks);
         io->write(io->context, "\n");
         return 0;
     }
@@ -220,7 +310,7 @@ static int command_procdemo(int argc, const char *const argv[], const shell_io_t
         io->write(io->context, "no hay espacio en la tabla de tareas\n");
         return -1;
     }
-    io->write(io->context, "Hilos de prueba iniciados. Ejecute deadlock y luego deadlock resolve.\n");
+    io->write(io->context, "Hilos de prueba iniciados. Ejecuta deadlock y luego deadlock resolve.\n");
     scheduler_yield();
     return 0;
 }
@@ -237,14 +327,17 @@ int proc_init(void) {
     demo_rr_pids[0] = 0xFFFFFFFFU;
     demo_rr_pids[1] = 0xFFFFFFFFU;
     demo_rr_pids[2] = 0xFFFFFFFFU;
+    demo_metric_tasks[0].pid = 0xFFFFFFFFU;
+    demo_metric_tasks[1].pid = 0xFFFFFFFFU;
+    demo_metric_tasks[2].pid = 0xFFFFFFFFU;
     return 0;
 }
 
 int proc_register_shell_commands(void) {
     if (shell_register_command("ps", "listar hilos", command_ps) != 0) return -1;
-    if (shell_register_command("kill", "kill <pid>: terminar hilo", command_kill) != 0) return -1;
-    if (shell_register_command("sched", "mostrar politica del planificador", command_sched) != 0) return -1;
+    if (shell_register_command("kill", "kill <pid>: finalizar hilo", command_kill) != 0) return -1;
+    if (shell_register_command("sched", "ver metricas o reiniciar contadores", command_sched) != 0) return -1;
     if (shell_register_command("deadlock", "detectar o resolver ciclos de mutex", command_deadlock) != 0) return -1;
-    if (shell_register_command("procdemo", "probar deteccion de deadlock", command_procdemo) != 0) return -1;
+    if (shell_register_command("procdemo", "probar Round Robin, metricas o deadlock", command_procdemo) != 0) return -1;
     return 0;
 }

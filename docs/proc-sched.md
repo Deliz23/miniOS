@@ -69,12 +69,15 @@ semáforos no forman aristas de propiedad y no se incluyen en el análisis.
 
 ## Comandos de shell
 
-- `ps`: lista PID, nombre, estado, prioridad base y ticks de CPU.
+- `ps`: lista PID, nombre, estado, prioridad base, ticks de CPU y espera.
 - `kill <pid>`: termina un hilo (PID 0 está protegido). Sus mutex se liberan.
-- `sched`: muestra quantum, política y tarea actual.
+- `sched`: muestra quantum, política, ticks del PIT, cambios de contexto y tarea actual.
+- `sched stats`: muestra los mismos contadores; `sched reset` los reinicia.
 - `deadlock`: informa un ciclo de espera, si existe.
 - `deadlock resolve`: termina un hilo víctima y libera los mutex que poseía.
 - `procdemo rr`: muestra turnos de tres hilos con la misma prioridad.
+- `procdemo metricas`: compara tres hilos de igual prioridad que esperan la misma
+  cantidad de ticks PIT; presenta su avance y los cambios de contexto observados.
 - `procdemo deadlock`: inicia dos hilos que forman un ciclo de mutex; después
   se puede inspeccionar con `deadlock` y resolver con `deadlock resolve`.
 
@@ -86,12 +89,15 @@ usuario, `join`, semáforos con propiedad ni protección de memoria entre tareas
 
 Después de conectar `proc_init()`, la interrupción PIT y los comandos al kernel:
 
-1. Ejecutar `procdemo rr`; la salida debe alternar `A B C` cuatro veces.
-2. Ejecutar `sched` y `ps`; deben mostrar la política, PID 0 y las tareas
-   activas mientras se ejecutan.
-3. Ejecutar `procdemo deadlock`; luego `deadlock` debe mostrar un ciclo de dos
+1. Ejecutar `procdemo rr`; la salida debe alternar `A B C` cuatro veces y
+   mostrar los cambios de contexto observados.
+2. Ejecutar `sched reset`, luego `procdemo metricas` y `sched stats`; los tres
+   hilos deben avanzar de forma similar y los contadores del PIT/contexto deben
+   aumentar.
+3. Ejecutar `ps`; debe mostrar PID, prioridad, CPU y espera de las tareas activas.
+4. Ejecutar `procdemo deadlock`; luego `deadlock` debe mostrar un ciclo de dos
    PID en estado `BLOCKED`.
-4. Ejecutar `deadlock resolve`; debe informar el PID terminado. `ps` debe mostrar
+5. Ejecutar `deadlock resolve`; debe informar el PID terminado. `ps` debe mostrar
    al hilo sobreviviente listo o ejecutándose y este debe poder finalizar.
-5. Verificar que `kill 0` sea rechazado y que `kill <pid>` termine una tarea
+6. Verificar que `kill 0` sea rechazado y que `kill <pid>` termine una tarea
    creada por el usuario.

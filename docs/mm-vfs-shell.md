@@ -1,8 +1,8 @@
 # Memoria, RamFS y shell
 
-Este documento describe los módulos asignados al integrante 3. Los módulos no
-dependen de libc y no modifican el kernel, el arranque ni los controladores de
-pantalla/teclado.
+Este documento describe los módulos de memoria, RamFS y shell. No dependen de
+libc y se conectan al kernel mediante sus interfaces públicas y los callbacks
+de consola.
 
 ## Gestor de marcos físicos (`mm/`)
 
@@ -71,26 +71,25 @@ shell_init(&io);
 shell_run();
 ```
 
-Comandos incluidos: `help`, `clear`, `mem`, `ls`, `touch`, `write`, `cat`,
-`rm` y `echo`. El parser admite hasta 8 argumentos, líneas de 127 caracteres
-útiles y no interpreta comillas. `write <nombre> <texto>` reemplaza el archivo.
+Comandos incluidos: `help`, `clear`, `mem`, `memtest`, `pageinfo`, `ls`,
+`touch`, `write`, `cat`, `rm` y `echo`. `memtest` asigna un marco, crea un
+mapeo temporal, verifica la traduccion y libera el marco. `pageinfo <hex>`
+muestra la direccion fisica y permisos de una pagina virtual. El parser admite
+hasta 8 argumentos, lineas de 127 caracteres utiles y no interpreta comillas.
+`write <nombre> <texto>` reemplaza el archivo.
 
-El integrante responsable de procesos puede conectar `ps`, `kill`, `sched` o
-`deadlock` con `shell_register_command(name, help, handler)`. Así el shell no
-inventa resultados de módulos que aún no existen. Los nombres y textos de ayuda
-registrados deben permanecer válidos durante la ejecución; la tabla admite 16
-comandos externos.
+Los comandos de procesos (`ps`, `kill`, `sched`, `deadlock` y `procdemo`) ya se
+registran mediante `shell_register_command(name, help, handler)`. Los nombres y
+textos de ayuda registrados deben permanecer validos durante la ejecucion; la
+tabla admite 16 comandos externos.
 
-## Orden sugerido de integración
+## Inicialización en el kernel actual
 
-1. El arranque entrega al kernel el mapa Multiboot y el kernel identifica el
-   final de sus secciones para llamar a `pmm_init()`.
-2. Si se habilita paginación, llamar a `paging_init_identity()` mientras el
-   código, la pila y los datos necesarios están debajo de 4 MiB.
-3. Inicializar `vfs_init()` y los controladores de VGA/teclado.
-4. Construir `shell_io_t`, llamar a `shell_init()`, registrar comandos de
-   procesos cuando estén disponibles y finalmente ejecutar `shell_run()`.
-
-El acoplamiento pendiente con arranque y drivers consiste en suministrar el
-mapa Multiboot, definir `kernel_end` y crear los callbacks reales de consola y
-teclado. No requiere que esos drivers se dupliquen dentro de `shell/`.
+`kernel/kernel.c` lee el mapa Multiboot (con un mapa de respaldo si no esta
+disponible), reserva la memoria hasta `kernel_end`, inicializa PMM, habilita el
+identity map inicial, inicializa RamFS y registra los comandos de procesos.
+Luego configura `shell_io_t` con `keyboard_readline`, `console_write` y
+`console_clear`, inicia PIT y teclado, y finalmente llama a `scheduler_start()`
+y `shell_run()`. El mapa identity inicial cubre 4 MiB; el PMM administra marcos
+usables de hasta 1 GiB. La consola de miniOS es texto VGA, no una interfaz
+grafica.

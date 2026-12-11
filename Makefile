@@ -1,6 +1,10 @@
 CC = gcc
 AS = nasm
 LD = ld
+GRUB_MKRESCUE ?= grub-mkrescue
+GRUB_FLAGS ?=
+QEMU ?= qemu-system-i386
+QEMUFLAGS ?= -cdrom minios.iso
 
 CFLAGS = -m32 -ffreestanding -O2 -Wall -Wextra -fno-exceptions -fno-stack-protector -I.
 ASFLAGS = -f elf32
@@ -23,10 +27,10 @@ kernel.bin: $(OBJS)
 
 minios.iso: kernel.bin
 	cp kernel.bin iso/boot/kernel.bin
-	grub-mkrescue -o minios.iso iso
+	$(GRUB_MKRESCUE) $(GRUB_FLAGS) -o minios.iso iso
 
 run: minios.iso
-	qemu-system-i386 -cdrom minios.iso
+	$(QEMU) $(QEMUFLAGS)
 
 clean:
 	rm -f $(OBJS) kernel.bin minios.iso iso/boot/kernel.bin
