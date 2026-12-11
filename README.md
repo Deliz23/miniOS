@@ -2,15 +2,25 @@
 
 miniOS es un kernel educativo de 32 bits para x86, escrito en C y Assembly. Arranca con GRUB y se puede ejecutar en QEMU. El proyecto demuestra los componentes principales de un sistema operativo pequeño mediante una consola interactiva.
 
-## Que incluye
+## Equipo
+
+**Curso:** Sistemas Operativos
+
+**Integrantes:**
+
+- Joselin Sharon Condori Catunta
+- Fabiana Paola Rojas Condori
+- Flor de Liz Velazque Quispe
+
+## Qué incluye
 
 - Arranque Multiboot, GDT, IDT, interrupciones, temporizador PIT y controladores de teclado y VGA.
-- Gestor de marcos fisicos de 4 KiB con bitmap y paginacion x86 de 32 bits. Al iniciar, se mapean los primeros 4 MiB; no hay espacios de direcciones separados.
+- Gestor de marcos físicos de 4 KiB con bitmap y paginación x86 de 32 bits. Al iniciar, se mapean los primeros 4 MiB; no hay espacios de direcciones separados.
 - Sistema de archivos virtual en RAM (RamFS): hasta 32 archivos de 1024 bytes cada uno. Los datos se pierden al reiniciar.
-- Shell con comandos de memoria, archivos, procesos y sincronizacion.
-- Hilos de kernel con Round Robin por prioridad, quantum de 5 ticks, envejecimiento, metricas, mutex, semaforos y demostracion de interbloqueo.
+- Shell con comandos de memoria, archivos, procesos y sincronización.
+- Hilos de kernel con Round Robin por prioridad, quantum de 5 ticks, envejecimiento, métricas, mutex, semáforos y demostración de interbloqueo.
 
-Es una base didactica: no ofrece procesos de usuario, proteccion entre tareas, almacenamiento persistente ni una interfaz grafica.
+Es una base didáctica: no ofrece procesos de usuario, protección entre tareas, almacenamiento persistente ni una interfaz gráfica.
 
 ## Compilar
 
@@ -27,7 +37,7 @@ Para iniciar la ISO en la ventana de QEMU:
 make run
 ```
 
-En una terminal de Ubuntu/WSL tambien puedes ejecutar el modo de texto:
+En una terminal de Ubuntu/WSL también puedes ejecutar el modo de texto:
 
 ```sh
 make run QEMUFLAGS="-cdrom minios.iso -accel tcg -nic none -display curses -monitor none -no-reboot -no-shutdown"
@@ -77,29 +87,59 @@ deadlock
 deadlock resolve
 ```
 
-`memtest` asigna un marco fisico, lo mapea temporalmente, consulta la traduccion y lo libera. El total de marcos libres debe ser el mismo antes y despues. `pageinfo` permite consultar una direccion virtual; ingresa la direccion en hexadecimal. `procdemo metricas` hace que tres hilos de igual prioridad esperen los mismos ticks del PIT y compara su avance y los cambios de contexto. `sched reset` reinicia los contadores y `sched stats` los muestra.
+`memtest` asigna un marco físico, lo mapea temporalmente, consulta la traducción y lo libera. El total de marcos libres debe ser el mismo antes y después. `pageinfo` permite consultar una dirección virtual; ingrésala en hexadecimal. `procdemo metricas` hace que tres hilos de igual prioridad esperen los mismos ticks del PIT y compara su avance y los cambios de contexto. `sched reset` reinicia los contadores y `sched stats` los muestra.
 
 Comandos de archivos: `ls`, `touch <nombre>`, `write <nombre> <texto>`, `cat <nombre>` y `rm <nombre>`. Los comandos de procesos incluyen `ps`, `kill <pid>`, `sched`, `deadlock` y `procdemo`.
 
-## Modulos y notas tecnicas
+## Módulos y notas técnicas
 
-- `boot/`, `kernel/`, `cpu/`, `drivers/`: arranque e integracion con VGA, teclado e interrupciones.
-- `mm/`, `fs/`, `shell/`: memoria fisica y virtual, RamFS y consola.
-- `proc/`: planificador, hilos, sincronizacion y deadlocks.
-- `docs/mm-vfs-shell.md`: interfaces y limites de memoria, RamFS y shell.
-- `docs/proc-sched.md`: API y comportamiento del planificador y la sincronizacion.
-- `docs/screenshots/`: capturas de la ISO ejecutandose en QEMU.
+- `boot/`, `kernel/`, `cpu/`, `drivers/`: arranque e integración con VGA, teclado e interrupciones.
+- `mm/`, `fs/`, `shell/`: memoria física y virtual, RamFS y consola.
+- `proc/`: planificador, hilos, sincronización y deadlocks.
+- `docs/mm-vfs-shell.md`: interfaces y límites de memoria, RamFS y shell.
+- `docs/proc-sched.md`: API y comportamiento del planificador y la sincronización.
+- `docs/screenshots/`: capturas de la ISO ejecutándose en QEMU.
+
+## Cobertura de la consigna
+
+| Requisito del proyecto | Implementacion en miniOS |
+| --- | --- |
+| Kernel y proceso de arranque | Kernel x86 de 32 bits con arranque Multiboot por GRUB. |
+| Shell con comandos propios | Consola interactiva con comandos de memoria, archivos y procesos. |
+| Gestión de procesos y PCB | Tabla de tareas del kernel con PID, estado, prioridad y métricas. |
+| Planificación de CPU | Round Robin por prioridad, quantum, envejecimiento y contadores. |
+| Threads y sincronización | Hilos del kernel, mutex, semáforos y demostraciones de concurrencia. |
+| Gestión de memoria y paginación | Asignador físico con bitmap y paginación x86 de 32 bits. |
+| Manejo de E/S | Salida VGA y entrada de teclado mediante interrupciones. |
+| Sistema de archivos virtual | RamFS en memoria para crear, listar, leer, escribir y eliminar archivos. |
+| Detección y gestión de deadlocks | Detección de ciclos de mutex y resolución finalizando una tarea víctima. |
 
 ## Capturas
 
 ![Shell y comandos disponibles](docs/screenshots/01-shell-help.png)
 
-![Asignacion de marcos y consulta de paginacion](docs/screenshots/02-memory-paging.png)
+El kernel arranca y `help` presenta los comandos de consola, memoria, archivos y procesos disponibles.
+
+![Asignación de marcos y consulta de paginación](docs/screenshots/02-memory-paging.png)
+
+`mem` muestra los marcos utilizables y libres. `pageinfo` consulta una traducción virtual-física, y `memtest` asigna, mapea y libera un marco; el contador de marcos libres vuelve al valor inicial.
 
 ![Crear, escribir, leer y listar archivos en RamFS](docs/screenshots/03-files.png)
 
-![Metricas del planificador](docs/screenshots/04-scheduler.png)
+La shell crea `saludo`, escribe texto, lo lee con `cat` y lista el archivo y su tamano con `ls`.
 
-![Deteccion y resolucion de interbloqueo](docs/screenshots/05-deadlock.png)
+![Métricas del planificador](docs/screenshots/04-scheduler.png)
 
-![Demostracion Round Robin](docs/screenshots/06-round-robin.png)
+Tres hilos de igual prioridad avanzan cuatro ticks cada uno. La salida muestra su avance, los ticks del PIT, los cambios de contexto y el estado de las tareas.
+
+![Detección y resolución de interbloqueo](docs/screenshots/05-deadlock.png)
+
+Dos hilos quedan esperando mutex en ciclo. El detector informa los PID implicados y `deadlock resolve` termina la tarea elegida para liberar los recursos.
+
+![Demostración Round Robin](docs/screenshots/06-round-robin.png)
+
+La secuencia `A B C` muestra los turnos de tres hilos con la misma prioridad; al final aparecen los cambios de contexto registrados durante la demo.
+
+## Cierre
+
+miniOS reúne en una ISO ejecutable los componentes de software solicitados para demostrar principios de Sistemas Operativos. En QEMU se pueden observar la asignación de memoria, las operaciones del RamFS, la planificación y la gestión de deadlocks desde la shell. Su alcance es educativo: ejecuta hilos de kernel, RamFS pierde los datos al reiniciar y la interfaz es de texto. La consigna no exige una interfaz gráfica ni un sistema comercial.
