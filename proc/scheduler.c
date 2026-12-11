@@ -11,6 +11,8 @@ static pcb_t *current_task;
 static proc_u32 scan_after;
 static proc_u32 slice_ticks;
 static proc_pid_t next_pid;
+static proc_u32 scheduler_timer_ticks;
+static proc_u32 scheduler_context_switches;
 static int initialized;
 static int started;
 
@@ -71,6 +73,7 @@ static void switch_to(pcb_t *next) {
         slice_ticks = 0U;
         return;
     }
+    ++scheduler_context_switches;
     if (previous != 0 && previous->state == PROC_RUNNING) previous->state = PROC_READY;
     next->state = PROC_RUNNING;
     next->age_ticks = 0U;
@@ -113,6 +116,8 @@ void scheduler_init(void) {
     scan_after = 0U;
     slice_ticks = 0U;
     next_pid = 1U;
+    scheduler_timer_ticks = 0U;
+    scheduler_context_switches = 0U;
     started = 0;
     initialized = 1;
     irq_restore(flags);
@@ -186,6 +191,7 @@ void scheduler_tick(void) {
     pcb_t *next;
     if (!initialized || !started) return;
     flags = irq_save();
+    ++scheduler_timer_ticks;
     for (index = 0U; index < PROC_MAX_TASKS; ++index) {
         if (tasks[index].state == PROC_READY) {
             if (tasks[index].age_ticks < 0xFFFFFFFFU) ++tasks[index].age_ticks;
@@ -334,3 +340,21 @@ proc_u32 scheduler_task_count(void) {
 }
 
 int scheduler_is_started(void) { return started; }
+
+void scheduler_get_stats(scheduler_stats_t *stats) {
+    proc_u32 flags;
+    if (stats == 0) return;
+    flags = irq_save();
+    stats->timer_ticks = scheduler_timer_ticks;
+    stats->context_switches = scheduler_context_switches;
+    irq_restore(flags);
+}
+
+void scheduler_reset_stats(void) {
+    proc_u32 flags;
+    if (!initialized) return;
+    flags = irq_save();
+    scheduler_timer_ticks = 0U;
+    scheduler_context_switches = 0U;
+    irq_restore(flags);
+}
