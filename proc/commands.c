@@ -108,11 +108,11 @@ static void print_task(const pcb_t *task, void *context) {
     io->write(io->context, task->name);
     io->write(io->context, "  ");
     io->write(io->context, state_name(task->state));
-    io->write(io->context, "  prioridad=");
+    io->write(io->context, "  ");
     write_number(io, task->priority);
-    io->write(io->context, "  CPU=");
+    io->write(io->context, "  ");
     write_number(io, task->cpu_ticks);
-    io->write(io->context, "  espera=");
+    io->write(io->context, "  ");
     write_number(io, task->wait_ticks);
     io->write(io->context, "\n");
 }
